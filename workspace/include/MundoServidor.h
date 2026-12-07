@@ -6,6 +6,7 @@
 #define AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_
 
 #include <vector>
+#include<pthread.h>
 #include "Plano.h"
 
 #if _MSC_VER > 1000
@@ -15,6 +16,7 @@
 #include "Esfera.h"
 #include "Raqueta.h"
 #include "DatosMemCompartida.h"
+#include "Socket.h"
 
 class CMundo  
 {
@@ -39,10 +41,11 @@ public:
 	int puntos2;
         int fd;
         DatosMemCompartida* datos_compartidos;
-        int tuberia_servidor_cliente;
+        
+        Socket socket_servidor;
+        Socket socket_cliente;
         pthread_t thid1; 
         void RecibeComandosJugador();
-        int TUBERIA_CREADA; 
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)

@@ -2,6 +2,7 @@
 //
 //////////////////////////////////////////////////////////////////////
 #include <fstream>
+#include<iostream>
 #include "MundoCliente.h"
 #include "glut.h"
 
@@ -9,30 +10,24 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
-//Librerias para la FIFO
-#include <fcntl.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <unistd.h>
-//Librerias para la memoria compartida
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <fcntl.h>
+
+#define IP_SERVIDOR "127.0.0.1"
+#define PUERTO_SERVIDOR 8080
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
 CMundo::CMundo()
-{
+{ 
+        puntos1=0;
+        puntos2=0;
 	Init();
 }
 
 CMundo::~CMundo()
 {
     
-    close(tuberia_servidor_cliente);
-    close(tuberia_cliente_servidor);
-    unlink("fifo_cliente_servidor");
+    socket_cliente.Close();
 }
 
 void CMundo::InitGL()
@@ -125,71 +120,18 @@ void CMundo::OnDraw()
 }
 
 void CMundo:: OnTimer(int value)
-{	
-// Actualizar datos compartidos y mover la raqueta según el bot
-    if (datos_compartidos != nullptr) {
-        datos_compartidos->esfera = esfera;
-        datos_compartidos->raqueta1 = jugador1;
-        if (datos_compartidos->accion == 1) {
-            jugador1.velocidad.y =12;
-        } else if (datos_compartidos->accion == -1) {
-            jugador1.velocidad.y =-12; 
-        } else {
-            jugador1.velocidad.y = 0;
-        }
-    }
-
-	jugador1.Mueve(0.025f);
-	jugador2.Mueve(0.025f);
-	esfera.Mueve(0.025f);
-	int i;
-	for(i=0;i<paredes.size();i++)
-	{
-		paredes[i].Rebota(esfera);
-		paredes[i].Rebota(jugador1);
-		paredes[i].Rebota(jugador2);
+{
+char cad[200];
+	memset(cad, 0, sizeof(cad));
+	int r = socket_cliente.Receive(cad, sizeof(cad));
+	if (r > 0) {
+		sscanf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d",
+			&esfera.centro.x, &esfera.centro.y,
+			&jugador1.x1, &jugador1.y1, &jugador1.x2, &jugador1.y2,
+			&jugador2.x1, &jugador2.y1, &jugador2.x2, &jugador2.y2,
+			&puntos1, &puntos2);
 	}
-
-	jugador1.Rebota(esfera);
-	jugador2.Rebota(esfera);
-	if(fondo_izq.Rebota(esfera))
-	{
-		esfera.centro.x=0;
-		esfera.centro.y=rand()/(float)RAND_MAX;
-		esfera.velocidad.x=2+2*rand()/(float)RAND_MAX;
-		esfera.velocidad.y=2+2*rand()/(float)RAND_MAX;
-		puntos2++;
-                char mensaje[100];
-                sprintf(mensaje, "Jugador 2 marca 1 punto, lleva un total de %d puntos.", puntos2);
-                write(fd, mensaje, strlen(mensaje) + 1);
-                if(puntos2>=3)
-                {
-                  close(fd);
-                  exit(0);
-                }
-	}
-
-	if(fondo_dcho.Rebota(esfera))
-	{
-		esfera.centro.x=0;
-		esfera.centro.y=rand()/(float)RAND_MAX;
-		esfera.velocidad.x=-2-2*rand()/(float)RAND_MAX;
-		esfera.velocidad.y=-2-2*rand()/(float)RAND_MAX;
-		puntos1++;
-                char mensaje[100];
-                sprintf(mensaje, "Jugador 1 marca 1 punto, lleva un total de %d puntos.", puntos1);
-                write(fd, mensaje, strlen(mensaje) + 1);
-                if(puntos1>=3)
-                { 
-                  close(fd);
-                  exit(0);
-                }
-
-	}
-    char cad[200];
-read(tuberia_servidor_cliente, cad, sizeof(cad));
-sscanf(cad,"%f %f %f %f %f %f %f %f %f %f %d %d", &esfera.centro.x,&esfera.centro.y, &jugador1.x1,&jugador1.y1,&jugador1.x2,&jugador1.y2, &jugador2.x1,&jugador2.y1,&jugador2.x2,&jugador2.y2, &puntos1, &puntos2);
-}
+}               
 
 void CMundo::Init()
 {
@@ -211,7 +153,6 @@ void CMundo::Init()
 	fondo_dcho.r=0;
 	fondo_dcho.x1=7;fondo_dcho.y1=-5;
 	fondo_dcho.x2=7;fondo_dcho.y2=5;
-
 	//a la izq
 	jugador1.g=0;
 	jugador1.x1=-6;jugador1.y1=-1;
@@ -222,31 +163,29 @@ void CMundo::Init()
 	jugador2.x1=6;jugador2.y1=-1;
 	jugador2.x2=6;jugador2.y2=1;
 
-        // Abrir la tubería en modo escritura
-    fd = open("tuberia", O_WRONLY);
-    if (fd < 0) {
-        perror("No se pudo abrir la tuberia para escritura");
-}
- // Crear un fichero para la memoria compartida
-      int fd_mem = open("memoria", O_CREAT | O_RDWR, 0666);
-    if (fd_mem == -1) {
-        perror("Error al abrir/crear el fichero de memoria");
-    }
-    ftruncate(fd_mem, sizeof(DatosMemCompartida));
-    char* direccion = (char*)mmap(NULL, sizeof(DatosMemCompartida), PROT_READ | PROT_WRITE, MAP_SHARED, fd_mem, 0);
-    if (direccion == MAP_FAILED) {
-        perror("Error en mmap desde tenis");
-    }
-    close(fd_mem);
-    datos_compartidos = (DatosMemCompartida*)direccion;
-    tuberia_servidor_cliente = open("fifo_servidor_cliente", O_RDONLY);
-    mkfifo("fifo_cliente_servidor",0666);
-    tuberia_cliente_servidor = open("fifo_cliente_servidor", O_WRONLY);
+        std::string nombre;
+	std::cout << "Introduce tu nombre de jugador: ";
+	std::getline(std::cin, nombre);
+	if (nombre.empty()) {
+		nombre = "Cliente";
+	}
+
+	char ip[] = IP_SERVIDOR;
+	if (socket_cliente.Connect(ip, PUERTO_SERVIDOR) != 0) {
+		std::cerr << "No se pudo conectar al servidor" << std::endl;
+		exit(-1);
+	}
+
+	char cad_nombre[100];
+	memset(cad_nombre, 0, sizeof(cad_nombre));
+	strncpy(cad_nombre, nombre.c_str(), sizeof(cad_nombre) - 1);
+	socket_cliente.Send(cad_nombre, sizeof(cad_nombre));
 }
 
 void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
 {
-    char cad[100];
-    sprintf(cad, "%c", key);
-    write(tuberia_cliente_servidor, cad, sizeof(cad));
+	char cad[100];
+	memset(cad, 0, sizeof(cad));
+	cad[0] = key;
+	socket_cliente.Send(cad, sizeof(cad));
 }

@@ -15,7 +15,7 @@
 #include "Esfera.h"
 #include "Raqueta.h"
 #include "DatosMemCompartida.h"
-
+#include "Socket.h"
 class CMundo  
 {
 public:
@@ -37,10 +37,7 @@ public:
 
 	int puntos1;
 	int puntos2;
-        int fd;
-        DatosMemCompartida* datos_compartidos;
-        int tuberia_servidor_cliente;
-        int tuberia_cliente_servidor;
+        Socket socket_cliente;
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)

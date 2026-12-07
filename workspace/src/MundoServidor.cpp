@@ -4,36 +4,37 @@
 #include <fstream>
 #include "MundoServidor.h"
 #include "glut.h"
-
+#include<iostream>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
-//Librerias para la FIFO
-#include <fcntl.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <unistd.h>
 //Librerias para la memoria compartida
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include<sys/types.h>
+#include<unistd.h>
+
+#define PUERTO_SERVIDOR 8080
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
 CMundo::CMundo()
 {
+        puntos1=0;
+        puntos2=0;
+        fd=-1;
+        datos_compartidos=nullptr;
 	Init();
 }
 
 CMundo::~CMundo()
 {
-close(fd);
-close(tuberia_servidor_cliente);
-unlink("fifo_servidor_cliente");
-close(TUBERIA_CREADA);
-unlink("fifo_cliente_servidor");
+   if(fd>=0) close(fd);
+   socket_cliente.Close();
+   socket_servidor.Close();
 }
 
 void CMundo::InitGL()
@@ -136,9 +137,8 @@ void CMundo:: OnTimer(int value)
         } else {
             jugador1.velocidad.y = 0;
         }
-    }
-
-	jugador1.Mueve(0.025f);
+}
+  	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
 	esfera.Mueve(0.025f);
 	int i;
@@ -185,8 +185,13 @@ void CMundo:: OnTimer(int value)
 
 	} 
        char cad[200];
-sprintf(cad,"%f %f %f %f %f %f %f %f %f %f %d %d", esfera.centro.x,esfera.centro.y, jugador1.x1,jugador1.y1,jugador1.x2,jugador1.y2,jugador2.x1,jugador2.y1,jugador2.x2,jugador2.y2, puntos1, puntos2);
-write(tuberia_servidor_cliente, cad, sizeof(cad));
+       memset(cad,0,sizeof(cad));
+       sprintf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d",
+		esfera.centro.x, esfera.centro.y,
+		jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
+		jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
+		puntos1, puntos2);
+	socket_cliente.Send(cad, sizeof(cad));
 }
 void* hilo_comandos(void* d)
 {
@@ -242,14 +247,23 @@ void CMundo::Init()
     if (direccion == MAP_FAILED) {
         perror("Error en mmap desde tenis");
     }
-    close(fd_mem);
     datos_compartidos = (DatosMemCompartida*)direccion;
+    close(fd_mem);
     
-    mkfifo("fifo_servidor_cliente", 0666); 
-    tuberia_servidor_cliente = open("fifo_servidor_cliente", O_WRONLY);
+    //Socket de conexión y comuniación con el cliente
+    char ip[] = "127.0.0.1";
+	if (socket_servidor.InitServer(ip, PUERTO_SERVIDOR) != 0) {
+		std::cerr << "Error inicializando el servidor de sockets" << std::endl;
+		exit(-1);
+	}
 
-    mkfifo("fifo_cliente_servidor", 0666);
-    TUBERIA_CREADA = open("fifo_cliente_servidor", O_RDONLY); 
+	socket_cliente = socket_servidor.Accept();
+
+	char nombre_cliente[100];
+	memset(nombre_cliente, 0, sizeof(nombre_cliente));
+	if (socket_cliente.Receive(nombre_cliente, sizeof(nombre_cliente)) > 0) {
+		std::cout << "Cliente conectado: " << nombre_cliente << std::endl;
+	} 
     pthread_create(&thid1, NULL, hilo_comandos, this);
 }
 
@@ -259,7 +273,11 @@ void CMundo::RecibeComandosJugador()
     while (1) {
         usleep(10);
         char cad[100];
-        read(TUBERIA_CREADA, cad, sizeof(cad));
+        memset(cad,0,sizeof(cad));
+        int r = socket_cliente.Receive(cad, sizeof(cad));
+		if (r <= 0) {
+			break;
+		}
         unsigned char key;
         sscanf(cad, "%c", &key);
         if(key=='l') jugador2.velocidad.y=-4;
