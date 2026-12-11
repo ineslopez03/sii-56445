@@ -136,18 +136,19 @@ void CMundo::OnDraw()
 }
 
 void CMundo:: OnTimer(int value)
-{	
+{
+size_t num_clientes = 0;
+    pthread_mutex_lock(&mutex_clientes);
+    num_clientes = nombres.size();
+    pthread_mutex_unlock(&mutex_clientes);
+
+    if (num_clientes < 2) {
+        return;
+    }	
 // Actualizar datos compartidos y mover la raqueta según el bot
     if (datos_compartidos != nullptr) {
         datos_compartidos->esfera = esfera;
         datos_compartidos->raqueta1 = jugador1;
-        if (datos_compartidos->accion == 1) {
-            jugador1.velocidad.y =12;
-        } else if (datos_compartidos->accion == -1) {
-            jugador1.velocidad.y =-12; 
-        } else {
-            jugador1.velocidad.y = 0;
-        }
 }
   	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
@@ -329,6 +330,8 @@ void CMundo::RecibeComandosJugador(int indice)
         }
 
         unsigned char key = cad[0];
+        if (key == 'w') jugador1.velocidad.y = 4;
+        if (key == 's') jugador1.velocidad.y = -4;
         if (key == 'l') jugador2.velocidad.y = -4;
         if (key == 'o') jugador2.velocidad.y = 4;
     }

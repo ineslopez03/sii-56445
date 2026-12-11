@@ -130,6 +130,9 @@ char cad[200];
 			&jugador1.x1, &jugador1.y1, &jugador1.x2, &jugador1.y2,
 			&jugador2.x1, &jugador2.y1, &jugador2.x2, &jugador2.y2,
 			&puntos1, &puntos2);
+      } else  if (r <= 0) {
+    socket_cliente.Close();
+    exit(0);
 	}
 }               
 
