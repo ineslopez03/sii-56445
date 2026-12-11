@@ -6,6 +6,7 @@
 #define AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_
 
 #include <vector>
+#include<string>
 #include<pthread.h>
 #include "Plano.h"
 
@@ -43,9 +44,12 @@ public:
         DatosMemCompartida* datos_compartidos;
         
         Socket socket_servidor;
-        Socket socket_cliente;
-        pthread_t thid1; 
-        void RecibeComandosJugador();
+        std::vector<Socket> conexiones;
+        std::vector<std::string> nombres;
+        pthread_t hilo_conexiones;
+	pthread_mutex_t mutex_clientes;
+        void GestionaConexiones(); 
+        void RecibeComandosJugador(int indice);
 };
 
 #endif // !defined(AFX_MUNDO_H__9510340A_3D75_485F_93DC_302A43B8039A__INCLUDED_)

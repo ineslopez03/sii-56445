@@ -17,6 +17,11 @@
 #include<unistd.h>
 
 #define PUERTO_SERVIDOR 8080
+
+struct ArgsCliente{
+       CMundo* mundo;
+       int indice;
+};
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
@@ -27,14 +32,20 @@ CMundo::CMundo()
         puntos2=0;
         fd=-1;
         datos_compartidos=nullptr;
+        pthread_mutex_init(&mutex_clientes,NULL);
 	Init();
 }
 
 CMundo::~CMundo()
 {
    if(fd>=0) close(fd);
-   socket_cliente.Close();
-   socket_servidor.Close();
+   pthread_mutex_lock(&mutex_clientes);
+	for (size_t i = 0; i < conexiones.size(); i++) {
+		conexiones[i].Close();
+	}
+	pthread_mutex_unlock(&mutex_clientes);
+	socket_servidor.Close();
+	pthread_mutex_destroy(&mutex_clientes);
 }
 
 void CMundo::InitGL()
@@ -191,16 +202,25 @@ void CMundo:: OnTimer(int value)
 		jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,
 		jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,
 		puntos1, puntos2);
-	socket_cliente.Send(cad, sizeof(cad));
+           pthread_mutex_lock(&mutex_clientes);
+	for (size_t j = 0; j < conexiones.size(); j++) {
+		conexiones[j].Send(cad, sizeof(cad));
+	}
+	pthread_mutex_unlock(&mutex_clientes);
 }
-void* hilo_comandos(void* d)
+void* hilo_gestion_conexiones(void* d)
 {
     CMundo* p = (CMundo*) d;
-    p->RecibeComandosJugador();
+    p->GestionaConexiones();
     return NULL; // Es buena práctica añadir el return en los hilos
 }
-
-
+void* hilo_comandos_cliente(void* d)
+{
+	ArgsCliente* args = (ArgsCliente*)d;
+	args->mundo->RecibeComandosJugador(args->indice);
+	delete args;
+	return NULL;
+}
 void CMundo::Init()
 {
 	Plano p;
@@ -250,37 +270,66 @@ void CMundo::Init()
     datos_compartidos = (DatosMemCompartida*)direccion;
     close(fd_mem);
     
-    //Socket de conexión y comuniación con el cliente
+    //Socket para múltiples clientes
     char ip[] = "127.0.0.1";
 	if (socket_servidor.InitServer(ip, PUERTO_SERVIDOR) != 0) {
 		std::cerr << "Error inicializando el servidor de sockets" << std::endl;
 		exit(-1);
 	}
 
-	socket_cliente = socket_servidor.Accept();
-
-	char nombre_cliente[100];
-	memset(nombre_cliente, 0, sizeof(nombre_cliente));
-	if (socket_cliente.Receive(nombre_cliente, sizeof(nombre_cliente)) > 0) {
-		std::cout << "Cliente conectado: " << nombre_cliente << std::endl;
-	} 
-    pthread_create(&thid1, NULL, hilo_comandos, this);
+	pthread_create(&hilo_conexiones, NULL, hilo_gestion_conexiones, this);
 }
 
-
-void CMundo::RecibeComandosJugador()
+void CMundo::GestionaConexiones()
 {
-    while (1) {
-        usleep(10);
-        char cad[100];
-        memset(cad,0,sizeof(cad));
-        int r = socket_cliente.Receive(cad, sizeof(cad));
-		if (r <= 0) {
-			break;
+	while (true) {
+		Socket nueva_conexion = socket_servidor.Accept();
+
+		char nombre_cliente[100];
+		memset(nombre_cliente, 0, sizeof(nombre_cliente));
+		std::string nombre_str = "Cliente";
+		if (nueva_conexion.Receive(nombre_cliente, sizeof(nombre_cliente)) > 0) {
+			nombre_str = nombre_cliente;
 		}
-        unsigned char key;
-        sscanf(cad, "%c", &key);
-        if(key=='l') jugador2.velocidad.y=-4;
-        if(key=='o') jugador2.velocidad.y=4;
+
+		pthread_mutex_lock(&mutex_clientes);
+		int indice = (int)conexiones.size();
+		conexiones.push_back(nueva_conexion);
+		nombres.push_back(nombre_str);
+		pthread_mutex_unlock(&mutex_clientes);
+
+		std::cout << "Cliente conectado [" << indice << "]: " << nombre_str << std::endl;
+
+		ArgsCliente* args = new ArgsCliente{this, indice};
+		pthread_t tid;
+		pthread_create(&tid, NULL, hilo_comandos_cliente, args);
+		pthread_detach(tid);
+	}
+}
+
+void CMundo::RecibeComandosJugador(int indice)
+{
+    while (true) {
+        char cad[100];
+        memset(cad, 0, sizeof(cad));
+
+        pthread_mutex_lock(&mutex_clientes);
+        if (indice < 0 || indice >= (int)conexiones.size()) {
+            pthread_mutex_unlock(&mutex_clientes);
+            break;
+        }
+        Socket sock_cliente = conexiones[indice];
+        std::string nombre_cliente = (indice < (int)nombres.size()) ? nombres[indice] : "Cliente";
+        pthread_mutex_unlock(&mutex_clientes);
+
+        int r = sock_cliente.Receive(cad, sizeof(cad));
+        if (r <= 0) {
+            std::cout << "Cliente desconectado: " << nombre_cliente << std::endl;
+            break;
+        }
+
+        unsigned char key = cad[0];
+        if (key == 'l') jugador2.velocidad.y = -4;
+        if (key == 'o') jugador2.velocidad.y = 4;
     }
 }
